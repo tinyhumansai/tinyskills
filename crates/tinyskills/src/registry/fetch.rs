@@ -14,8 +14,8 @@ use super::url::normalize_registry_document_url;
 use crate::install::{is_non_global_v4, is_non_global_v6};
 use crate::{
     DocumentError, FetchedDocument, FlatError, FlatSkill, InstallError, MAX_INSTALL_DOCUMENT_BYTES,
-    ScanDocument, ScanReport, document_digest, is_loopback_http_url, parse_flat, redact_url,
-    scan_skill, validate_fetched_document, validate_install_url,
+    ScanDocument, ScanField, ScanReport, document_digest, is_loopback_http_url, parse_flat,
+    redact_url, scan_skill, validate_fetched_document, validate_install_url,
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -470,7 +470,8 @@ pub(crate) fn build_document(
         },
         &[],
     );
-    for finding in decoded_scan.findings {
+    for mut finding in decoded_scan.findings {
+        finding.field = ScanField::Frontmatter("decoded frontmatter: ".to_string());
         let seen = scan.findings.iter().any(|known| {
             known.check == finding.check
                 && known.verdict == finding.verdict

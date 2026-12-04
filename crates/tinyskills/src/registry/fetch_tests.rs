@@ -257,6 +257,20 @@ fn decoded_credentials_are_found_even_when_the_body_mentions_them() {
 }
 
 #[test]
+fn decoded_values_are_not_echoed_in_finding_locations() {
+    let report = scanned(
+        "---\nname: a\ndescription: \"sk\\u002d123456789012345678901234: note\"\n---\nbody\n",
+    );
+    assert_eq!(report.verdict(), crate::Verdict::Block);
+    assert!(
+        report
+            .messages()
+            .iter()
+            .all(|message| !message.contains("123456789012345678901234"))
+    );
+}
+
+#[test]
 fn decoded_assignments_keep_their_key_context() {
     let secret = scanned(
         "---\nname: a\ndescription: b\nmetadata:\n  credentials:\n    \"api\\u005fkey\": Abcd1234Efgh5678\n---\nbody\n",
