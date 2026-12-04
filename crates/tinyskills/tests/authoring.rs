@@ -488,3 +488,35 @@ fn a_document_without_frontmatter_passes_the_size_check() {
     assert_eq!(check_frontmatter_size("# No frontmatter\n", 0), Ok(()));
     assert_eq!(check_frontmatter_size("---\nname: x\n", 0), Ok(()));
 }
+
+#[test]
+fn frontmatter_renders_license_author_and_tags() {
+    let rendered = render_workflow_frontmatter(&BundleSpec {
+        license: Some("MIT".to_owned()),
+        author: Some("Ada".to_owned()),
+        tags: vec!["one".to_owned(), "two".to_owned()],
+        ..spec("tagged")
+    });
+    assert!(rendered.contains("license: MIT"));
+    assert!(rendered.contains("  author: Ada"));
+    assert!(rendered.contains("  tags:\n    - one\n    - two\n"));
+}
+
+#[test]
+fn render_adds_a_trailing_newline_to_the_description() {
+    let rendered = render_workflow_md(&BundleSpec {
+        description: "No newline".to_owned(),
+        ..spec("plain")
+    });
+    assert!(rendered.contains("No newline\n\n## Instructions"));
+}
+
+#[test]
+fn scaffold_reports_a_skills_root_that_is_a_file() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("root");
+    fs::write(&root, "x")?;
+    let result = scaffold_bundle(&root, &spec("demo"), &ScaffoldOptions::default());
+    assert!(matches!(result, Err(AuthoringError::Io { .. })));
+    Ok(())
+}
