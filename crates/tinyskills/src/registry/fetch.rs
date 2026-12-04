@@ -14,8 +14,8 @@ use super::url::normalize_registry_document_url;
 use crate::install::{is_non_global_v4, is_non_global_v6};
 use crate::{
     DocumentError, FetchedDocument, FlatError, FlatSkill, InstallError, MAX_INSTALL_DOCUMENT_BYTES,
-    ScanReport, document_digest, is_loopback_http_url, parse_flat, redact_url, scan_skill,
-    validate_fetched_document, validate_install_url,
+    ScanDocument, ScanReport, document_digest, is_loopback_http_url, parse_flat, redact_url,
+    scan_skill, validate_fetched_document, validate_install_url,
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -457,7 +457,18 @@ pub(crate) fn build_document(
             _ => DocumentError::UnterminatedFrontmatter,
         })
     })?;
-    let scan = scan_skill(&flat.scan_document(), &[]);
+    let scanned_frontmatter = [
+        flat.extra_frontmatter.clone(),
+        decoded_frontmatter_text(&document),
+    ]
+    .concat();
+    let scan = scan_skill(
+        &ScanDocument {
+            extra_frontmatter: &scanned_frontmatter,
+            ..flat.scan_document()
+        },
+        &[],
+    );
     Ok(RegistryDocument {
         entry,
         digest: document_digest(&document.content),
@@ -466,6 +477,55 @@ pub(crate) fn build_document(
         scan,
         fetched_from: redact_url(url),
     })
+}
+
+/// Every string, key and tag of the YAML-decoded frontmatter that no source
+/// line already contains verbatim.
+fn decoded_frontmatter_text(document: &FetchedDocument) -> Vec<String> {
+    let frontmatter = &document.frontmatter;
+    let mut text = vec![frontmatter.name.clone(), frontmatter.description.clone()];
+    text.extend(frontmatter.license.iter().cloned());
+    text.extend(frontmatter.compatibility.iter().cloned());
+    text.extend(frontmatter.platforms.iter().cloned());
+    text.extend(frontmatter.allowed_tools.iter().cloned());
+    text.extend(frontmatter.triggers.iter().cloned());
+    for (key, value) in frontmatter.metadata.iter().chain(&frontmatter.extra) {
+        text.push(key.clone());
+        collect_yaml_text(value, &mut text);
+    }
+    text.retain(|text| {
+        !document
+            .content
+            .lines()
+            .any(|line| line.contains(text.as_str()))
+    });
+    text.sort();
+    text.dedup();
+    text
+}
+
+fn collect_yaml_text(value: &serde_norway::Value, text: &mut Vec<String>) {
+    match value {
+        serde_norway::Value::String(string) => text.push(string.clone()),
+        serde_norway::Value::Sequence(items) => {
+            for item in items {
+                collect_yaml_text(item, text);
+            }
+        }
+        serde_norway::Value::Mapping(mapping) => {
+            for (key, value) in mapping {
+                collect_yaml_text(key, text);
+                collect_yaml_text(value, text);
+            }
+        }
+        serde_norway::Value::Tagged(tagged) => {
+            text.push(tagged.tag.to_string());
+            collect_yaml_text(&tagged.value, text);
+        }
+        serde_norway::Value::Null
+        | serde_norway::Value::Bool(_)
+        | serde_norway::Value::Number(_) => {}
+    }
 }
 
 /// Fetch and validate one `SKILL.md` from a URL a user supplied.
