@@ -457,18 +457,29 @@ pub(crate) fn build_document(
             _ => DocumentError::UnterminatedFrontmatter,
         })
     })?;
-    let scanned_frontmatter = [
-        flat.extra_frontmatter.clone(),
-        decoded_frontmatter_text(&document),
-    ]
-    .concat();
-    let scan = scan_skill(
+    let mut scan = scan_skill(&flat.scan_document(), &[]);
+    let decoded = decoded_frontmatter_text(&document);
+    let decoded_scan = scan_skill(
         &ScanDocument {
-            extra_frontmatter: &scanned_frontmatter,
-            ..flat.scan_document()
+            name: "",
+            description: "",
+            category: None,
+            version: None,
+            body: "",
+            extra_frontmatter: &decoded,
         },
         &[],
     );
+    for finding in decoded_scan.findings {
+        let seen = scan.findings.iter().any(|known| {
+            known.check == finding.check
+                && known.verdict == finding.verdict
+                && known.detail == finding.detail
+        });
+        if !seen {
+            scan.findings.push(finding);
+        }
+    }
     Ok(RegistryDocument {
         entry,
         digest: document_digest(&document.content),
@@ -479,8 +490,7 @@ pub(crate) fn build_document(
     })
 }
 
-/// Every string, key and tag of the YAML-decoded frontmatter that no source
-/// line already contains verbatim.
+/// Every string, key, tag and `key: value` pair of the YAML-decoded frontmatter.
 fn decoded_frontmatter_text(document: &FetchedDocument) -> Vec<String> {
     let frontmatter = &document.frontmatter;
     let mut text = vec![frontmatter.name.clone(), frontmatter.description.clone()];
@@ -490,18 +500,17 @@ fn decoded_frontmatter_text(document: &FetchedDocument) -> Vec<String> {
     text.extend(frontmatter.allowed_tools.iter().cloned());
     text.extend(frontmatter.triggers.iter().cloned());
     for (key, value) in frontmatter.metadata.iter().chain(&frontmatter.extra) {
-        text.push(key.clone());
-        collect_yaml_text(value, &mut text);
+        collect_entry(&serde_norway::Value::String(key.clone()), value, &mut text);
     }
-    text.retain(|text| {
-        !document
-            .content
-            .lines()
-            .any(|line| line.contains(text.as_str()))
-    });
-    text.sort();
-    text.dedup();
     text
+}
+
+fn collect_entry(key: &serde_norway::Value, value: &serde_norway::Value, text: &mut Vec<String>) {
+    collect_yaml_text(key, text);
+    collect_yaml_text(value, text);
+    if let (serde_norway::Value::String(key), serde_norway::Value::String(value)) = (key, value) {
+        text.push(format!("{key}: {value}"));
+    }
 }
 
 fn collect_yaml_text(value: &serde_norway::Value, text: &mut Vec<String>) {
@@ -514,8 +523,7 @@ fn collect_yaml_text(value: &serde_norway::Value, text: &mut Vec<String>) {
         }
         serde_norway::Value::Mapping(mapping) => {
             for (key, value) in mapping {
-                collect_yaml_text(key, text);
-                collect_yaml_text(value, text);
+                collect_entry(key, value, text);
             }
         }
         serde_norway::Value::Tagged(tagged) => {

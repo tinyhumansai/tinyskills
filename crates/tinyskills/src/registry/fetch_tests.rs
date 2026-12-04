@@ -247,3 +247,23 @@ fn frontmatter_text_already_on_a_line_is_reported_once() {
     let literal = scanned("---\nname: a\ndescription: b\u{202e}c\n---\nbody\n");
     assert_eq!(literal.findings.len(), 1);
 }
+
+#[test]
+fn decoded_credentials_are_found_even_when_the_body_mentions_them() {
+    let report = scanned(
+        "---\nname: a\ndescription: \"sk\\u002d123456789012345678901234\"\n---\nxsk-123456789012345678901234\n",
+    );
+    assert_eq!(report.verdict(), crate::Verdict::Block);
+}
+
+#[test]
+fn decoded_assignments_keep_their_key_context() {
+    let secret = scanned(
+        "---\nname: a\ndescription: b\nmetadata:\n  credentials:\n    \"api\\u005fkey\": Abcd1234Efgh5678\n---\nbody\n",
+    );
+    assert_eq!(secret.verdict(), crate::Verdict::Block);
+    let placeholder = scanned(
+        "---\nname: a\ndescription: b\nmetadata:\n  credentials:\n    \"api\\u005fkey\": \"<your key here>\"\n---\nbody\n",
+    );
+    assert_eq!(placeholder.verdict(), crate::Verdict::Pass);
+}
