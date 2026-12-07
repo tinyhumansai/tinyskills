@@ -71,7 +71,7 @@ fn a_directory_blocking_a_file_path_fails_the_write() -> Result<(), Box<dyn Erro
             files: CHILD_THEN_FILE,
         }],
     );
-    assert!(report.written.is_empty());
+    assert_eq!(report.written, Vec::<String>::new());
     assert_eq!(report.failed.len(), 1);
     assert!(
         report.failed[0].1.starts_with("failed to write"),
@@ -149,7 +149,7 @@ mod unix {
         if !unreadable {
             return Ok(());
         }
-        assert!(report.written.is_empty());
+        assert_eq!(report.written, Vec::<String>::new());
         assert_eq!(report.failed.len(), 1);
         assert!(
             report.failed[0]
