@@ -14,8 +14,8 @@ use super::url::normalize_registry_document_url;
 use crate::install::{is_non_global_v4, is_non_global_v6};
 use crate::{
     DocumentError, FetchedDocument, FlatError, FlatSkill, InstallError, MAX_INSTALL_DOCUMENT_BYTES,
-    ScanReport, document_digest, is_loopback_http_url, parse_flat, redact_url, scan_skill,
-    validate_fetched_document, validate_install_url,
+    ScanDocument, ScanField, ScanReport, document_digest, is_loopback_http_url, parse_flat,
+    redact_url, scan_skill, validate_fetched_document, validate_install_url,
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -457,7 +457,30 @@ pub(crate) fn build_document(
             _ => DocumentError::UnterminatedFrontmatter,
         })
     })?;
-    let scan = scan_skill(&flat.scan_document(), &[]);
+    let mut scan = scan_skill(&flat.scan_document(), &[]);
+    let decoded = decoded_frontmatter_text(&document);
+    let decoded_scan = scan_skill(
+        &ScanDocument {
+            name: "",
+            description: "",
+            category: None,
+            version: None,
+            body: "",
+            extra_frontmatter: &decoded,
+        },
+        &[],
+    );
+    for mut finding in decoded_scan.findings {
+        finding.field = ScanField::Frontmatter("decoded frontmatter: ".to_string());
+        let seen = scan.findings.iter().any(|known| {
+            known.check == finding.check
+                && known.verdict == finding.verdict
+                && known.detail == finding.detail
+        });
+        if !seen {
+            scan.findings.push(finding);
+        }
+    }
     Ok(RegistryDocument {
         entry,
         digest: document_digest(&document.content),
@@ -466,6 +489,52 @@ pub(crate) fn build_document(
         scan,
         fetched_from: redact_url(url),
     })
+}
+
+/// Every string, key, tag and `key: value` pair of the YAML-decoded frontmatter.
+fn decoded_frontmatter_text(document: &FetchedDocument) -> Vec<String> {
+    let frontmatter = &document.frontmatter;
+    let mut text = vec![frontmatter.name.clone(), frontmatter.description.clone()];
+    text.extend(frontmatter.license.iter().cloned());
+    text.extend(frontmatter.compatibility.iter().cloned());
+    text.extend(frontmatter.platforms.iter().cloned());
+    text.extend(frontmatter.allowed_tools.iter().cloned());
+    text.extend(frontmatter.triggers.iter().cloned());
+    for (key, value) in frontmatter.metadata.iter().chain(&frontmatter.extra) {
+        collect_entry(&serde_norway::Value::String(key.clone()), value, &mut text);
+    }
+    text
+}
+
+fn collect_entry(key: &serde_norway::Value, value: &serde_norway::Value, text: &mut Vec<String>) {
+    collect_yaml_text(key, text);
+    collect_yaml_text(value, text);
+    if let (serde_norway::Value::String(key), serde_norway::Value::String(value)) = (key, value) {
+        text.push(format!("{key}: {value}"));
+    }
+}
+
+fn collect_yaml_text(value: &serde_norway::Value, text: &mut Vec<String>) {
+    match value {
+        serde_norway::Value::String(string) => text.push(string.clone()),
+        serde_norway::Value::Sequence(items) => {
+            for item in items {
+                collect_yaml_text(item, text);
+            }
+        }
+        serde_norway::Value::Mapping(mapping) => {
+            for (key, value) in mapping {
+                collect_entry(key, value, text);
+            }
+        }
+        serde_norway::Value::Tagged(tagged) => {
+            text.push(tagged.tag.to_string());
+            collect_yaml_text(&tagged.value, text);
+        }
+        serde_norway::Value::Null
+        | serde_norway::Value::Bool(_)
+        | serde_norway::Value::Number(_) => {}
+    }
 }
 
 /// Fetch and validate one `SKILL.md` from a URL a user supplied.
