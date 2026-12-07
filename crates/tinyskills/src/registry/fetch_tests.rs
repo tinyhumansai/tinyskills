@@ -281,3 +281,15 @@ fn decoded_assignments_keep_their_key_context() {
     );
     assert_eq!(placeholder.verdict(), crate::Verdict::Pass);
 }
+
+#[test]
+fn decoded_sequences_and_tagged_values_are_scanned() {
+    let listed = scanned(
+        "---\nname: a\ndescription: b\nmetadata:\n  notes:\n    - \"sk\\u002d123456789012345678901234\"\n---\nbody\n",
+    );
+    assert_eq!(listed.verdict(), crate::Verdict::Block);
+    let tagged = scanned(
+        "---\nname: a\ndescription: b\nmetadata:\n  note: !blob \"sk\\u002d123456789012345678901234\"\n---\nbody\n",
+    );
+    assert_eq!(tagged.verdict(), crate::Verdict::Block);
+}
