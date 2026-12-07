@@ -488,3 +488,27 @@ fn a_document_without_frontmatter_passes_the_size_check() {
     assert_eq!(check_frontmatter_size("# No frontmatter\n", 0), Ok(()));
     assert_eq!(check_frontmatter_size("---\nname: x\n", 0), Ok(()));
 }
+
+#[test]
+fn scaffolding_under_a_file_reports_the_failed_root() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("not-a-dir");
+    fs::write(&root, "file")?;
+    let error = scaffold_bundle(&root, &spec("demo"), &ScaffoldOptions::default())
+        .err()
+        .ok_or("file root accepted")?;
+    let AuthoringError::Io { context, path, .. } = error else {
+        return Err("expected an io error".into());
+    };
+    assert_eq!(context, "failed to create skills root");
+    assert!(path.ends_with("not-a-dir"), "{path}");
+    Ok(())
+}
+
+#[test]
+fn a_trailing_newline_in_the_description_is_not_doubled() {
+    let mut bundle = spec("demo");
+    bundle.description = "Does the thing.\n".to_owned();
+    let rendered = render_workflow_md(&bundle);
+    assert!(rendered.contains("# demo\n\nDoes the thing.\n\n## Instructions"));
+}
