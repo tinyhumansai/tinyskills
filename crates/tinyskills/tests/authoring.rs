@@ -490,6 +490,28 @@ fn a_document_without_frontmatter_passes_the_size_check() {
 }
 
 #[test]
+fn frontmatter_renders_license_author_and_tags() {
+    let rendered = render_workflow_frontmatter(&BundleSpec {
+        license: Some("MIT".to_owned()),
+        author: Some("Ada".to_owned()),
+        tags: vec!["one".to_owned(), "two".to_owned()],
+        ..spec("tagged")
+    });
+    assert!(rendered.contains("license: MIT"));
+    assert!(rendered.contains("  author: Ada"));
+    assert!(rendered.contains("  tags:\n    - one\n    - two\n"));
+}
+
+#[test]
+fn render_adds_a_trailing_newline_to_the_description() {
+    let rendered = render_workflow_md(&BundleSpec {
+        description: "No newline".to_owned(),
+        ..spec("plain")
+    });
+    assert!(rendered.contains("No newline\n\n## Instructions"));
+}
+
+#[test]
 fn scaffolding_under_a_file_reports_the_failed_root() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("not-a-dir");
